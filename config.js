@@ -1,7 +1,6 @@
-// Inställningar för topplistan (Supabase).
-// Fyll i adressen och den publika nyckeln från Supabase: Project Settings → API (Data API / API Keys).
-// Lämnar du dem tomma sparas topplistan bara på varje telefon.
+// Inställningar för den gemensamma topplistan (Supabase).
+// Bara den publika "publishable"-nyckeln hör hemma här – aldrig secret/service_role.
 window.GOE_CONFIG = {
-  supabaseUrl: '',   // till exempel 'https://abcdefgh.supabase.co'
-  supabaseKey: ''    // den publika nyckeln: 'sb_publishable_…' eller den äldre 'anon'-nyckeln (eyJ…)
+  supabaseUrl: 'https://ofhtfbhvrhrtoiupbnes.supabase.co',
+  supabaseKey: 'sb_publishable_uTPJeOav4MGUTHacHP_-iQ_fjXmybZ8'
 };
