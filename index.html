@@ -329,7 +329,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
 #beachTitle { position: absolute; top: 66px; left: 50%; width: min(62%, 260px); transform: translateX(-50%); z-index: 2; pointer-events: none; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.45)); max-width: none; }
 @media (prefers-reduced-motion: no-preference) { #beachTitle { animation: cocoBob 2.4s ease-in-out infinite; } }
 @keyframes cocoBob { 0%, 100% { transform: translateX(-50%) rotate(-2deg); } 50% { transform: translateX(-50%) translateY(4px) rotate(2deg); } }
-#pin { font: 500 22px var(--font-body); color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-height: 48px; width: 100%; box-sizing: border-box; letter-spacing: 0.5em; }
+#pin { -webkit-text-security: disc; text-security: disc; font: 500 22px var(--font-body); color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-height: 48px; width: 100%; box-sizing: border-box; letter-spacing: 0.5em; }
 #pin::placeholder { color: #5f6c75; }
 #pinRow { display: flex; flex-direction: column; gap: 6px; }
 .acchint { font-size: 12px; color: var(--muted); margin-top: 2px; }
@@ -409,10 +409,10 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       <div class="picker" id="vehPick" role="group" aria-label="Välj fordon"></div>
       <form id="nameForm" autocomplete="off">
         <label for="name">Ditt namn till topplistan</label>
-        <input id="name" type="text" maxlength="14" placeholder="Skriv ditt namn" enterkeyhint="go" autocapitalize="words" spellcheck="false">
+        <input id="name" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" maxlength="14" placeholder="Skriv ditt namn" enterkeyhint="go" autocapitalize="words" spellcheck="false">
         <div id="pinRow">
           <label for="pin">Din kod, fyra siffror</label>
-          <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" autocomplete="off" enterkeyhint="go">
+          <input id="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="go" spellcheck="false">
           <p class="acchint">Första gången väljer du en kod. Med samma namn och kod får du med dig din pant till en annan telefon.</p>
         </div>
         <p id="pinSaved" hidden>✓ Koden är sparad på den här telefonen. <button id="pinChange" type="button" class="linkbtn">Byt konto</button></p>
