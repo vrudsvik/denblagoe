@@ -433,12 +433,6 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       <div id="nameForm" class="nameform">
         <label for="name">Ditt namn till topplistan</label>
         <input id="name" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" maxlength="14" placeholder="Skriv ditt namn" enterkeyhint="go" autocapitalize="words" spellcheck="false">
-        <div id="pinRow">
-          <label for="pin">Din kod, två siffror</label>
-          <input id="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="12" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="go" spellcheck="false">
-          <p class="acchint">Första gången väljer du en kod. Med samma namn och kod får du med dig din pant till en annan telefon.</p>
-        </div>
-        <p id="pinSaved" hidden>✓ Koden är sparad på den här telefonen. <button id="pinChange" type="button" class="linkbtn">Byt konto</button></p>
         <p id="accMsg" role="status"></p>
         <button id="playBtn" class="btn play" type="button" disabled>Spela</button>
         <p id="pantLine" hidden></p>
@@ -494,6 +488,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
           <span>Vägarbete: dra uppåt på skärmen för att hoppa över. Varje minut kommer ett vägarbete över hela banan som du måste hoppa över. Innebandyspelare (gul-grön, blå eller svart) går inte att hoppa över, väj åt sidan! Krock kostar ett liv</span>
         </div>
       </div>
+      <p class="lead" style="font-size:13px">Din pant och det du köpt i butiken sparas bara i den här webbläsaren på den här telefonen. Rensar du webbläsardata eller byter telefon börjar du om. Topplistan visar namn och poäng.</p>
       <button class="btn back home" type="button">Tillbaka</button>
     </section>
     <section id="board" class="panel" hidden>
@@ -765,114 +760,34 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
     }).catch(function () {});
   }
 
-  /* ---------- Konto: namn + fyrsiffrig kod. Panten (alla burkar du någonsin tagit) sparas på kontot. ---------- */
-  // Koden skickas aldrig i klartext, bara som ett hash av namn och kod. Det räcker för ett kompisspel, inte för hemligheter.
-  var acc = { name: '', key: '', hash: '', pant: 0, online: false, owned: [] };
-  var accBusy = false;
-  function pinHash(name, pin) {
-    var txt = 'goe-v1:' + name.toLowerCase() + ':' + pin;
-    if (window.crypto && crypto.subtle && window.TextEncoder) {
-      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)).then(function (buf) {
-        return Array.from(new Uint8Array(buf)).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-      });
+  /* ---------- Pant och köp: sparas bara på den här enheten, inga konton ---------- */
+  var acc = { key: 'device', pant: 0, owned: [] };
+  function loadWallet() {
+    acc.pant = Math.max(0, parseInt(lsGet('burkjakten.pant', '0'), 10) || 0);
+    try { var o = JSON.parse(lsGet('burkjakten.owned', '[]')); acc.owned = Array.isArray(o) ? o.filter(function (x) { return typeof x === 'string'; }) : []; } catch (e) { acc.owned = []; }
+    // ta med pant och köp från den tidigare kontoversionen, en gång
+    if (lsGet('burkjakten.walletMoved', '') !== '1') {
+      try {
+        var old = JSON.parse(lsGet('burkjakten.acct', 'null'));
+        if (old && isFinite(old.pant)) acc.pant = Math.max(acc.pant, Number(old.pant) || 0);
+        if (old && Array.isArray(old.owned)) old.owned.forEach(function (x) { if (typeof x === 'string' && acc.owned.indexOf(x) < 0) acc.owned.push(x); });
+      } catch (e) {}
+      lsSet('burkjakten.walletMoved', '1'); saveWallet();
     }
-    var h1 = 0x811c9dc5, h2 = 0x1234567;
-    for (var i = 0; i < txt.length; i++) { h1 = Math.imul(h1 ^ txt.charCodeAt(i), 16777619); h2 = Math.imul(h2 ^ txt.charCodeAt(i), 2246822519); }
-    return Promise.resolve('f' + (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16));
   }
-  function readSaved() { try { var o = JSON.parse(lsGet('burkjakten.acct', 'null')); return o && o.key && o.hash ? o : null; } catch (e) { return null; } }
-  function writeSaved() { lsSet('burkjakten.acct', JSON.stringify({ name: acc.name, key: acc.key, hash: acc.hash, pant: acc.pant, owned: acc.owned || [] })); }
-  function pendingGet(key) { return Math.max(0, parseInt(lsGet('burkjakten.pending.' + key, '0'), 10) || 0); }
-  function pendingSet(key, n) { lsSet('burkjakten.pending.' + key, String(Math.max(0, Math.round(n)))); }
-  function localAccounts() { try { var o = JSON.parse(lsGet('burkjakten.accounts', '{}')); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
-  function withTimeout(p, ms) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms); })]); }
-  function sbRpc(fn, body) {
-    return withTimeout(fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: sbHeaders({}), body: JSON.stringify(body) }), 10000)
-      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); });
-  }
-  // Svar: { status: 'ok' | 'created' | 'wrong' | 'offline', pant }
-  function backendLogin(name, key, hash) {
-    if (useSb) {
-      return sbRpc('player_login', { p_key: key, p_name: name, p_hash: hash }).then(function (r) {
-        if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
-        return { status: r && r.status || 'offline', pant: Number(r && r.pant) || 0, owned: r && Array.isArray(r.owned) ? r.owned : [] };
-      });
-    }
-    return withTimeout(dbReady, 12000).then(function (d) {
-      if (!d) {
-        var all = localAccounts(), a = all[key];
-        if (!a) { all[key] = { name: name, hash: hash, pant: 0 }; lsSet('burkjakten.accounts', JSON.stringify(all)); return { status: 'created', pant: 0 }; }
-        if (a.hash !== hash) return { status: 'wrong', pant: 0 };
-        return { status: 'ok', pant: Number(a.pant) || 0, owned: Array.isArray(a.owned) ? a.owned : [] };
-      }
-      var ref = d.collection('players').doc(key);
-      return withTimeout(ref.get(), 10000).then(function (snap) {
-        var v = snap.exists ? snap.data() : null;
-        if (!v) return ref.set({ name: name, pinHash: hash, pant: 0, at: Date.now() }).then(function () { return { status: 'created', pant: 0 }; });
-        if (v.pinHash !== hash) return { status: 'wrong', pant: 0 };
-        return { status: 'ok', pant: Number(v.pant) || 0, owned: Array.isArray(v.owned) ? v.owned.slice() : [] };
-      });
-    });
-  }
-  function backendAdd(key, hash, n) {
-    if (useSb) return sbRpc('player_add_pant', { p_key: key, p_hash: hash, p_amount: n }).then(function (r) { var v = Number(r); if (!isFinite(v) || v < 0) throw new Error('bad'); return v; });
-    if (!db) {
-      var all = localAccounts(), a = all[key];
-      if (!a || a.hash !== hash) return Promise.reject(new Error('no account'));
-      a.pant = (Number(a.pant) || 0) + n; lsSet('burkjakten.accounts', JSON.stringify(all)); return Promise.resolve(a.pant);
-    }
-    var ref = db.collection('players').doc(key);
-    return withTimeout(ref.get(), 10000).then(function (snap) {
-      var v = snap.exists ? snap.data() : null;
-      if (!v || v.pinHash !== hash) throw new Error('no account');
-      var np = (Number(v.pant) || 0) + n;
-      return ref.set({ name: v.name, pinHash: v.pinHash, pant: np, owned: Array.isArray(v.owned) ? v.owned.slice() : [], at: Date.now() }).then(function () { return np; });
-    });
-  }
-  var addChain = Promise.resolve();
+  function saveWallet() { lsSet('burkjakten.pant', String(Math.round(acc.pant))); lsSet('burkjakten.owned', JSON.stringify(acc.owned)); }
   function addPant(n) {
-    n = Math.max(0, Math.round(n)); if (!acc.key || n <= 0) return;
-    acc.pant += n; writeSaved(); renderPant();
-    var key = acc.key, hash = acc.hash;
-    var total = n + pendingGet(key); pendingSet(key, total);
-    addChain = addChain.then(function () {
-      return backendAdd(key, hash, total).then(function (v) { pendingSet(key, pendingGet(key) - total); if (acc.key === key) { acc.pant = v + pendingGet(key); writeSaved(); renderPant(); } }, function () {});
-    });
+    n = Math.max(0, Math.round(n)); if (n <= 0) return;
+    acc.pant += n; saveWallet(); renderPant();
   }
   function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
-  // Köp: servern kollar koden och att panten räcker, drar priset och sparar köpet.
-  function backendBuy(key, hash, item, price) {
-    if (useSb) return sbRpc('player_buy', { p_key: key, p_hash: hash, p_item: item }).then(function (r) {
-      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
-      return { status: r && r.status || 'error', pant: Number(r && r.pant) || 0, owned: r && Array.isArray(r.owned) ? r.owned : null };
-    });
-    if (!db) {
-      var all = localAccounts(), a = all[key];
-      if (!a || a.hash !== hash) return Promise.resolve({ status: 'wrong' });
-      a.owned = Array.isArray(a.owned) ? a.owned : [];
-      if (a.owned.indexOf(item) >= 0) return Promise.resolve({ status: 'ok', pant: a.pant, owned: a.owned });
-      if ((Number(a.pant) || 0) < price) return Promise.resolve({ status: 'poor', pant: a.pant, owned: a.owned });
-      a.pant -= price; a.owned.push(item); lsSet('burkjakten.accounts', JSON.stringify(all));
-      return Promise.resolve({ status: 'ok', pant: a.pant, owned: a.owned });
-    }
-    var ref = db.collection('players').doc(key);
-    return withTimeout(ref.get(), 10000).then(function (snap) {
-      var v = snap.exists ? snap.data() : null;
-      if (!v || v.pinHash !== hash) return { status: 'wrong' };
-      var ow = Array.isArray(v.owned) ? v.owned.slice() : [], pt = Number(v.pant) || 0;
-      if (ow.indexOf(item) >= 0) return { status: 'ok', pant: pt, owned: ow };
-      if (pt < price) return { status: 'poor', pant: pt, owned: ow };
-      ow.push(item);
-      return ref.set({ name: v.name, pinHash: v.pinHash, pant: pt - price, owned: ow, at: Date.now() }).then(function () { return { status: 'ok', pant: pt - price, owned: ow }; });
-    });
-  }
+  function accMsg(text, cls) { var m = $('#accMsg'); m.textContent = text || ''; m.className = cls || ''; }
   function buyItem(kind, i) {
-    var item = itemKey(kind, i), price = itemPrice(kind, i), key = acc.key, hash = acc.hash;
-    // vänta in pant som är på väg till servern först
-    return addChain.then(function () { return backendBuy(key, hash, item, price); }).then(function (r) {
-      if (r.status === 'ok' && acc.key === key) { acc.pant = (Number(r.pant) || 0) + pendingGet(key); if (r.owned) acc.owned = r.owned; writeSaved(); renderPant(); }
-      return r.status;
-    }, function () { return 'offline'; });
+    var item = itemKey(kind, i), price = itemPrice(kind, i);
+    if (acc.owned.indexOf(item) >= 0) return Promise.resolve('ok');
+    if (acc.pant < price) return Promise.resolve('poor');
+    acc.pant -= price; acc.owned.push(item); saveWallet(); renderPant();
+    return Promise.resolve('ok');
   }
   function checkSelection() {
     if (!owns('c', selChar)) { selChar = 0; lsSet('burkjakten.char', '0'); }
@@ -880,31 +795,9 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
     if (typeof renderShop === 'function') renderShop();
   }
   function renderPant() {
-    var sp = $('#shopPant'); if (sp) sp.textContent = acc.key ? acc.name + ' · ' + fmt(acc.pant) + ' pant' : 'Logga in för att handla i butiken';
+    var sp = $('#shopPant'); if (sp) sp.textContent = 'Din pant: ' + fmt(acc.pant);
     if (typeof renderShop === 'function') renderShop();
-    var el = $('#pantLine');
-    if (acc.key && acc.name.toLowerCase() === cleanName(nameInput.value).toLowerCase()) { el.hidden = false; el.textContent = 'Din pant: ' + fmt(acc.pant) + ' burkar'; }
-    else el.hidden = true;
-  }
-  function accMsg(text, cls) { var m = $('#accMsg'); m.textContent = text || ''; m.className = cls || ''; }
-  function login(name, pin, savedHash) {
-    var key = nameId(name);
-    return (savedHash ? Promise.resolve(savedHash) : pinHash(name, pin)).then(function (hash) {
-      return backendLogin(name, key, hash).then(function (r) { return { r: r, hash: hash }; }, function () { return { r: { status: 'offline', pant: 0 }, hash: hash }; });
-    }).then(function (x) {
-      var st = x.r.status;
-      if (st === 'wrong') return 'wrong';
-      var saved = readSaved();
-      acc.name = name; acc.key = key; acc.hash = x.hash; acc.online = st !== 'offline';
-      if (st === 'offline') { acc.pant = saved && saved.key === key ? saved.pant : pendingGet(key); acc.owned = saved && saved.key === key && Array.isArray(saved.owned) ? saved.owned : []; }
-      else { acc.pant = x.r.pant + pendingGet(key); acc.owned = x.r.owned || []; }
-      checkSelection();
-      writeSaved();
-      // burkar som inte kom fram förra gången skickas nu
-      var pend = pendingGet(key);
-      if (st !== 'offline' && pend > 0) addChain = addChain.then(function () { return backendAdd(key, x.hash, pend).then(function (v) { pendingSet(key, pendingGet(key) - pend); acc.pant = v + pendingGet(key); writeSaved(); renderPant(); }, function () {}); });
-      return st;
-    });
+    var el = $('#pantLine'); el.hidden = false; el.textContent = 'Din pant: ' + fmt(acc.pant) + ' burkar';
   }
 
   function renderScores() {
@@ -4283,44 +4176,18 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
   });
 
   /* ---------- Paneler och namn ---------- */
-  var pinInput = $('#pin');
-  function savedForName() { var sv = readSaved(); return sv && sv.key === nameId(playerName || ' ') ? sv : null; }
   function syncName() {
     playerName = cleanName(nameInput.value);
-    var sv = playerName ? savedForName() : null;
-    $('#pinRow').hidden = !!sv; $('#pinSaved').hidden = !sv;
-    pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 2);
-    playBtn.disabled = accBusy || playerName.length === 0 || (!sv && pinInput.value.length !== 2);
-    renderPant();
+    playBtn.disabled = playerName.length === 0;
   }
   nameInput.addEventListener('input', function () { accMsg(''); syncName(); });
-  pinInput.addEventListener('input', function () { accMsg(''); syncName(); });
-  $('#pinChange').addEventListener('click', function () {
-    lsSet('burkjakten.acct', 'null'); acc = { name: '', key: '', hash: '', pant: 0, online: false, owned: [] }; checkSelection();
-    nameInput.value = ''; pinInput.value = ''; accMsg(''); syncName(); nameInput.focus();
-  });
-  [nameInput, pinInput].forEach(function (el) { el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); playBtn.click(); } }); });
-  playBtn.addEventListener('click', function (e) {
+  nameInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); playBtn.click(); } });
+  playBtn.addEventListener('click', function () {
     syncName();
     if (!playerName) { nameInput.focus(); return; }
-    if (playBtn.disabled) { pinInput.focus(); return; }
-    var sv = savedForName();
-    accBusy = true; playBtn.disabled = true; playBtn.textContent = 'Kollar koden …';
-    login(playerName, pinInput.value, sv ? sv.hash : null).then(function (st) {
-      accBusy = false; playBtn.textContent = 'Spela';
-      if (st === 'wrong') {
-        if (sv) lsSet('burkjakten.acct', 'null');
-        pinInput.value = ''; syncName();
-        accMsg('Fel kod för namnet ' + playerName + '. Prova igen, eller välj ett annat namn.', 'bad');
-        pinInput.focus(); return;
-      }
-      pinInput.value = '';
-      lsSet('burkjakten.name', playerName);
-      nameInput.blur(); pinInput.blur();
-      accMsg(st === 'created' ? 'Nytt konto skapat. Kom ihåg din kod!' : st === 'offline' ? 'Nådde inte servern. Panten sparas här och skickas nästa gång.' : '', st === 'offline' ? 'bad' : 'good');
-      syncName();
-      startGame();
-    }, function () { accBusy = false; playBtn.textContent = 'Spela'; syncName(); accMsg('Något gick fel. Försök igen.', 'bad'); });
+    lsSet('burkjakten.name', playerName);
+    nameInput.blur();
+    startGame();
   });
   $('#againBtn').addEventListener('click', function () {
     if (!playerName) return;
@@ -4373,8 +4240,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
     else { img.hidden = true; bc.hidden = false; }
     var yes = $('#buyYes'), txt = $('#buyText');
     txt.className = '';
-    if (!acc.key) { txt.textContent = 'Skriv ditt namn och din kod och spela en omgång först, så skapas ditt konto och panten börjar samlas.'; yes.hidden = true; }
-    else if (acc.pant < price) { txt.textContent = 'Du har ' + fmt(acc.pant) + ' pant. Det fattas ' + fmt(price - acc.pant) + ' pant. Kör några omgångar till!'; yes.hidden = true; }
+    if (acc.pant < price) { txt.textContent = 'Du har ' + fmt(acc.pant) + ' pant. Det fattas ' + fmt(price - acc.pant) + ' pant. Kör några omgångar till!'; yes.hidden = true; }
     else { txt.textContent = 'Du har ' + fmt(acc.pant) + ' pant. Efter köpet har du ' + fmt(acc.pant - price) + ' kvar.'; yes.hidden = false; yes.disabled = false; yes.textContent = 'Köp för ' + fmt(price); }
     $('#buyDlg').hidden = false;
     if (kind === 'v') drawRiderOn(bc, selChar, i, 1.05, 0.95);
@@ -4399,9 +4265,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       }
       yes.disabled = false; yes.textContent = 'Köp för ' + fmt(itemPrice(b.kind, b.i));
       txt.className = 'bad';
-      txt.textContent = st === 'poor' ? 'Panten räckte inte. Den kanske inte hunnit sparas än, prova igen om en stund.'
-        : st === 'wrong' ? 'Kontot kunde inte bekräftas. Byt konto och logga in igen.'
-        : 'Nådde inte servern. Prova igen om en stund.';
+      txt.textContent = 'Panten räckte inte.';
     });
   });
   function drawVehIcons() { $$('#vehPick canvas').forEach(function (c, i) { drawRiderOn(c, selChar, i, 0.62, 0.95); }); }
@@ -4477,8 +4341,8 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
 
   /* ---------- Start ---------- */
   nameInput.value = cleanName(lsGet('burkjakten.name', ''));
-  (function () { var sv = readSaved(); if (sv) { acc.name = sv.name; acc.key = sv.key; acc.hash = sv.hash; acc.pant = Number(sv.pant) || 0; acc.owned = Array.isArray(sv.owned) ? sv.owned : []; } checkSelection(); })();
-  syncName();
+  loadWallet(); checkSelection();
+  syncName(); renderPant();
   setMuteUi();
   resize();
   renderLives();
