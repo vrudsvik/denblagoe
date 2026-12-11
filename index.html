@@ -340,6 +340,25 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
 #accMsg.bad { color: #ff8a80; } #accMsg.good { color: #b8f0c4; }
 #pantLine, #overPant { font-family: var(--font-display); font-weight: 800; font-size: 18px; color: #ffd24a; text-align: center; }
 #overPant b { color: #fff; }
+/* ---- Butiken ---- */
+.shoppant { font: 800 15px var(--font-display); color: #ffd24a; margin: 0; }
+.shoppant:empty { display: none; }
+.pc { position: relative; }
+.pc.locked img, .pc.locked canvas { filter: grayscale(1) brightness(0.55); }
+.pc .lock { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); font-size: 20px; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.7)); }
+.pc .price { display: block; font: 800 11px var(--font-display); color: #ffd24a; margin-top: -2px; }
+.pc.locked span:not(.price) { color: #aeb8cc; }
+.pc.afford { border-color: rgba(255,210,74,0.55); }
+#buyDlg { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(6,10,20,0.72); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+#buyDlg[hidden] { display: none !important; }
+.buybox { width: 100%; max-width: 320px; background: radial-gradient(120% 70% at 50% 0%, rgba(255,210,74,0.22), rgba(255,210,74,0) 60%), #151c33; border: 1px solid rgba(255,210,74,0.45); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; text-align: center; box-shadow: 0 16px 40px rgba(0,0,0,0.5); }
+.buyart { display: flex; justify-content: center; }
+.buyart img, .buyart canvas { width: 130px; height: 130px; border-radius: 16px; object-fit: cover; object-position: 50% 8%; background: linear-gradient(#2b3657, #1a2138); }
+.buybox h2 { font-size: 26px; font-weight: 800; margin: 0; }
+.buyprice { font: 800 20px var(--font-display); color: #ffd24a; }
+#buyText { color: #d3dae6; font-size: 14px; }
+#buyText.bad { color: #ff8a80; }
+.buybox .row .btn { flex: 1 1 100px; }
 #fx { top: 102px; left: auto; right: 10px; transform: none; width: auto; max-width: none; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 6px; }
 #fx .fxt { padding: 3px; border-radius: 12px; }
 #fx .fxi { width: 36px; height: 36px; border-radius: 9px; }
@@ -377,7 +396,10 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
           <button id="homeRules" class="btn ghost" type="button">Regler</button>
           <button id="homeSettings" class="btn ghost" type="button">Inställningar</button>
         </div>
-        <button id="homeBoard" class="btn ghost" type="button">Topplista</button>
+        <div class="row">
+          <button id="homeShop" class="btn ghost" type="button">Butik</button>
+          <button id="homeBoard" class="btn ghost" type="button">Topplista</button>
+        </div>
       </div>
     </section>
     <section id="settings" class="panel" hidden>
@@ -397,6 +419,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       <div class="selhead">
         <button class="btn ghost small back home" type="button" aria-label="Tillbaka till menyn">‹ Meny</button>
         <h2 class="ptitle">Välj din spelare</h2>
+        <p id="shopPant" class="shoppant"></p>
       </div>
       <div class="garage">
         <img id="pvFace" class="bigface" alt="">
@@ -480,6 +503,18 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       <button class="btn back home" type="button">Tillbaka</button>
     </section>
 
+    <div id="buyDlg" hidden>
+      <div class="buybox" role="dialog" aria-modal="true" aria-labelledby="buyTitle">
+        <div class="buyart"><img id="buyImg" alt=""><canvas id="buyCv" width="200" height="200"></canvas></div>
+        <h2 id="buyTitle"></h2>
+        <p id="buyPrice" class="buyprice"></p>
+        <p id="buyText"></p>
+        <div class="row">
+          <button id="buyYes" class="btn" type="button">Köp</button>
+          <button id="buyNo" class="btn ghost" type="button">Avbryt</button>
+        </div>
+      </div>
+    </div>
     <section id="paused" class="panel" hidden>
       <h2>Pausat</h2>
       <p class="lead">Spelet väntar på dig.</p>
@@ -732,7 +767,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
 
   /* ---------- Konto: namn + fyrsiffrig kod. Panten (alla burkar du någonsin tagit) sparas på kontot. ---------- */
   // Koden skickas aldrig i klartext, bara som ett hash av namn och kod. Det räcker för ett kompisspel, inte för hemligheter.
-  var acc = { name: '', key: '', hash: '', pant: 0, online: false };
+  var acc = { name: '', key: '', hash: '', pant: 0, online: false, owned: [] };
   var accBusy = false;
   function pinHash(name, pin) {
     var txt = 'goe-v1:' + name.toLowerCase() + ':' + pin;
@@ -746,7 +781,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
     return Promise.resolve('f' + (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16));
   }
   function readSaved() { try { var o = JSON.parse(lsGet('burkjakten.acct', 'null')); return o && o.key && o.hash ? o : null; } catch (e) { return null; } }
-  function writeSaved() { lsSet('burkjakten.acct', JSON.stringify({ name: acc.name, key: acc.key, hash: acc.hash, pant: acc.pant })); }
+  function writeSaved() { lsSet('burkjakten.acct', JSON.stringify({ name: acc.name, key: acc.key, hash: acc.hash, pant: acc.pant, owned: acc.owned || [] })); }
   function pendingGet(key) { return Math.max(0, parseInt(lsGet('burkjakten.pending.' + key, '0'), 10) || 0); }
   function pendingSet(key, n) { lsSet('burkjakten.pending.' + key, String(Math.max(0, Math.round(n)))); }
   function localAccounts() { try { var o = JSON.parse(lsGet('burkjakten.accounts', '{}')); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
@@ -760,7 +795,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
     if (useSb) {
       return sbRpc('player_login', { p_key: key, p_name: name, p_hash: hash }).then(function (r) {
         if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
-        return { status: r && r.status || 'offline', pant: Number(r && r.pant) || 0 };
+        return { status: r && r.status || 'offline', pant: Number(r && r.pant) || 0, owned: r && Array.isArray(r.owned) ? r.owned : [] };
       });
     }
     return withTimeout(dbReady, 12000).then(function (d) {
@@ -768,14 +803,14 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
         var all = localAccounts(), a = all[key];
         if (!a) { all[key] = { name: name, hash: hash, pant: 0 }; lsSet('burkjakten.accounts', JSON.stringify(all)); return { status: 'created', pant: 0 }; }
         if (a.hash !== hash) return { status: 'wrong', pant: 0 };
-        return { status: 'ok', pant: Number(a.pant) || 0 };
+        return { status: 'ok', pant: Number(a.pant) || 0, owned: Array.isArray(a.owned) ? a.owned : [] };
       }
       var ref = d.collection('players').doc(key);
       return withTimeout(ref.get(), 10000).then(function (snap) {
         var v = snap.exists ? snap.data() : null;
         if (!v) return ref.set({ name: name, pinHash: hash, pant: 0, at: Date.now() }).then(function () { return { status: 'created', pant: 0 }; });
         if (v.pinHash !== hash) return { status: 'wrong', pant: 0 };
-        return { status: 'ok', pant: Number(v.pant) || 0 };
+        return { status: 'ok', pant: Number(v.pant) || 0, owned: Array.isArray(v.owned) ? v.owned.slice() : [] };
       });
     });
   }
@@ -791,7 +826,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       var v = snap.exists ? snap.data() : null;
       if (!v || v.pinHash !== hash) throw new Error('no account');
       var np = (Number(v.pant) || 0) + n;
-      return ref.set({ name: v.name, pinHash: v.pinHash, pant: np, at: Date.now() }).then(function () { return np; });
+      return ref.set({ name: v.name, pinHash: v.pinHash, pant: np, owned: Array.isArray(v.owned) ? v.owned.slice() : [], at: Date.now() }).then(function () { return np; });
     });
   }
   var addChain = Promise.resolve();
@@ -805,7 +840,48 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
     });
   }
   function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+  // Köp: servern kollar koden och att panten räcker, drar priset och sparar köpet.
+  function backendBuy(key, hash, item, price) {
+    if (useSb) return sbRpc('player_buy', { p_key: key, p_hash: hash, p_item: item }).then(function (r) {
+      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
+      return { status: r && r.status || 'error', pant: Number(r && r.pant) || 0, owned: r && Array.isArray(r.owned) ? r.owned : null };
+    });
+    if (!db) {
+      var all = localAccounts(), a = all[key];
+      if (!a || a.hash !== hash) return Promise.resolve({ status: 'wrong' });
+      a.owned = Array.isArray(a.owned) ? a.owned : [];
+      if (a.owned.indexOf(item) >= 0) return Promise.resolve({ status: 'ok', pant: a.pant, owned: a.owned });
+      if ((Number(a.pant) || 0) < price) return Promise.resolve({ status: 'poor', pant: a.pant, owned: a.owned });
+      a.pant -= price; a.owned.push(item); lsSet('burkjakten.accounts', JSON.stringify(all));
+      return Promise.resolve({ status: 'ok', pant: a.pant, owned: a.owned });
+    }
+    var ref = db.collection('players').doc(key);
+    return withTimeout(ref.get(), 10000).then(function (snap) {
+      var v = snap.exists ? snap.data() : null;
+      if (!v || v.pinHash !== hash) return { status: 'wrong' };
+      var ow = Array.isArray(v.owned) ? v.owned.slice() : [], pt = Number(v.pant) || 0;
+      if (ow.indexOf(item) >= 0) return { status: 'ok', pant: pt, owned: ow };
+      if (pt < price) return { status: 'poor', pant: pt, owned: ow };
+      ow.push(item);
+      return ref.set({ name: v.name, pinHash: v.pinHash, pant: pt - price, owned: ow, at: Date.now() }).then(function () { return { status: 'ok', pant: pt - price, owned: ow }; });
+    });
+  }
+  function buyItem(kind, i) {
+    var item = itemKey(kind, i), price = itemPrice(kind, i), key = acc.key, hash = acc.hash;
+    // vänta in pant som är på väg till servern först
+    return addChain.then(function () { return backendBuy(key, hash, item, price); }).then(function (r) {
+      if (r.status === 'ok' && acc.key === key) { acc.pant = (Number(r.pant) || 0) + pendingGet(key); if (r.owned) acc.owned = r.owned; writeSaved(); renderPant(); }
+      return r.status;
+    }, function () { return 'offline'; });
+  }
+  function checkSelection() {
+    if (!owns('c', selChar)) { selChar = 0; lsSet('burkjakten.char', '0'); }
+    if (!owns('v', selVeh)) { selVeh = 0; lsSet('burkjakten.veh', '0'); }
+    if (typeof renderShop === 'function') renderShop();
+  }
   function renderPant() {
+    var sp = $('#shopPant'); if (sp) sp.textContent = acc.key ? acc.name + ' · ' + fmt(acc.pant) + ' pant' : 'Logga in för att handla i butiken';
+    if (typeof renderShop === 'function') renderShop();
     var el = $('#pantLine');
     if (acc.key && acc.name.toLowerCase() === cleanName(nameInput.value).toLowerCase()) { el.hidden = false; el.textContent = 'Din pant: ' + fmt(acc.pant) + ' burkar'; }
     else el.hidden = true;
@@ -820,8 +896,9 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       if (st === 'wrong') return 'wrong';
       var saved = readSaved();
       acc.name = name; acc.key = key; acc.hash = x.hash; acc.online = st !== 'offline';
-      if (st === 'offline') acc.pant = saved && saved.key === key ? saved.pant : pendingGet(key);
-      else acc.pant = x.r.pant + pendingGet(key);
+      if (st === 'offline') { acc.pant = saved && saved.key === key ? saved.pant : pendingGet(key); acc.owned = saved && saved.key === key && Array.isArray(saved.owned) ? saved.owned : []; }
+      else { acc.pant = x.r.pant + pendingGet(key); acc.owned = x.r.owned || []; }
+      checkSelection();
       writeSaved();
       // burkar som inte kom fram förra gången skickas nu
       var pend = pendingGet(key);
@@ -1202,6 +1279,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
 
   /* ---------- Spelflöde ---------- */
   function startGame() {
+    if (!owns('c', selChar) || !owns('v', selVeh)) checkSelection();
     state = 'play';
     unlockVideo();
     cans = []; obstacles = []; parts = []; pops = [];
@@ -1948,8 +2026,15 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
     { id: 'cart', name: 'Kundvagn' }, { id: 'kart', name: 'Gokart' }, { id: 'moped', name: 'Moped' },
     { id: 'golf', name: 'Golfbil' }, { id: 'tractor', name: 'Traktor' }, { id: 'sofa', name: 'Soffa' },
     { id: 'tub', name: 'Badkar' }, { id: 'monster', name: 'Monstertruck' }, { id: 'mower', name: 'Gräsklippare' },
-    { id: 'zamboni', name: 'Ismaskin' }
+    { id: 'zamboni', name: 'Ismaskin' }, { id: 'skis', name: 'Skidor' }, { id: 'carpet', name: 'Flygande matta' },
+    { id: 'stick', name: 'Flygande klubba' }
   ];
+  // Butiken: Olmeten och kundvagnen är gratis, resten köps med pant.
+  var CHAR_PRICE = { skagg: 0, blond: 300, proffs: 60000, band: 1000 };
+  var VEH_PRICE = { cart: 0, kart: 150, moped: 250, golf: 400, tractor: 600, sofa: 800, tub: 1000, mower: 1300, monster: 1800, zamboni: 2500, skis: 20000, carpet: 100000, stick: 500000 };
+  function itemKey(kind, i) { return (kind === 'c' ? 'c:' + CHARS[i].id : 'v:' + VEHS[i].id); }
+  function itemPrice(kind, i) { return kind === 'c' ? CHAR_PRICE[CHARS[i].id] || 0 : VEH_PRICE[VEHS[i].id] || 0; }
+  function owns(kind, i) { return itemPrice(kind, i) === 0 || (acc.owned || []).indexOf(itemKey(kind, i)) >= 0; }
   var selChar = clamp(parseInt(lsGet('burkjakten.char', '0'), 10) || 0, 0, CHARS.length - 1);
   var selVeh = clamp(parseInt(lsGet('burkjakten.veh', '0'), 10) || 0, 0, VEHS.length - 1);
 
@@ -2120,6 +2205,67 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       rect(-30, -8, 60, 8, 3, '#1f5fd1');
       wheel(-24, -2, 8, 10); wheel(24, -2, 8, 10);
       ctx.fillStyle = 'rgba(190,230,255,0.45)'; rr(-26, 2, 52, 5, 2.5); ctx.fill();
+    },
+    // Skidor: man står och åker, skidorna pekar framåt, stavar i händerna och snö som yr
+    skis: function (c) {
+      // skidorna syns bakom pjäxorna och sticker ut framför, lite isär
+      [-1, 1].forEach(function (sd) {
+        ctx.beginPath(); ctx.moveTo(sd * 11 - 4.5, 20); ctx.lineTo(sd * 11 + 4.5, 20); ctx.lineTo(sd * 17 + 2.4, -78); ctx.quadraticCurveTo(sd * 17, -88, sd * 17 - 2.4, -78); ctx.closePath(); shape('#e53935');
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(sd * 11, 18); ctx.lineTo(sd * 17, -76); ctx.stroke();
+      });
+      [-1, 1].forEach(function (sd) {
+        ctx.beginPath(); ctx.moveTo(sd * 2, -36); ctx.lineTo(sd * 12, -36); ctx.lineTo(sd * 14, -8); ctx.lineTo(sd * 7, -8); ctx.closePath(); shape('#2a3550');
+        rect(sd * 11 - 5, -10, 10, 10, 2.5, '#1d1d22');
+      });
+      drawBack(c, -34, 'side');
+      [-1, 1].forEach(function (sd) {
+        ctx.strokeStyle = '#c9d1da'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(sd * 19.5, -40); ctx.lineTo(sd * 30, 6); ctx.stroke();
+        ctx.fillStyle = '#2b2b30'; circle(sd * 19.5, -41, 2.4); ctx.fill(); ell(sd * 30, 6, 4, 1.6); ctx.fill();
+      });
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      for (var i = 0; i < 8; i++) { var ph = (t * 2.2 + i / 8) % 1, sd2 = i % 2 ? 1 : -1; circle(sd2 * (11 + ph * 8), 22 + ph * 14, 2.8 * (1 - ph) + 0.6); ctx.fill(); }
+    },
+    // Flygande matta: svävar och böljar, guldkant, mönster och tofsar, glitter runt omkring
+    carpet: function (c) {
+      var fy = -16 + Math.sin(t * 2.6) * 4, wv = Math.sin(t * 5) * 3;
+      ctx.save(); ctx.translate(0, fy);
+      ctx.beginPath(); ctx.moveTo(-34, 0); ctx.quadraticCurveTo(-30 + wv, -28, -25, -54); ctx.quadraticCurveTo(0, -58 - wv, 25, -54); ctx.quadraticCurveTo(30 - wv, -28, 34, 0); ctx.closePath(); shape('#7b2fa0');
+      ctx.strokeStyle = '#ffcf4a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-29, -3); ctx.quadraticCurveTo(-26 + wv, -28, -21, -50); ctx.quadraticCurveTo(0, -53 - wv, 21, -50); ctx.quadraticCurveTo(26 - wv, -28, 29, -3); ctx.stroke();
+      [[0, -42, '#e53935'], [-12, -24, '#2fb5c9'], [12, -24, '#2fb5c9'], [0, -12, '#ffcf4a']].forEach(function (d) {
+        ctx.beginPath(); ctx.moveTo(d[0], d[1] - 6); ctx.lineTo(d[0] + 5, d[1]); ctx.lineTo(d[0], d[1] + 6); ctx.lineTo(d[0] - 5, d[1]); ctx.closePath(); ctx.fillStyle = d[2]; ctx.fill();
+      });
+      drawBack(c, -12, 'side');
+      rect(-35, -2, 70, 6, 2.5, '#5e1f80');
+      ctx.strokeStyle = '#ffcf4a'; ctx.lineWidth = 1.6;
+      for (var x = -31; x <= 31; x += 7) { var sw = Math.sin(t * 6 + x) * 1.5; ctx.beginPath(); ctx.moveTo(x, 4); ctx.lineTo(x + sw, 10); ctx.stroke(); ctx.fillStyle = '#ffcf4a'; circle(x + sw, 11, 1.4); ctx.fill(); }
+      ctx.restore();
+      for (var i = 0; i < 5; i++) { var ph = (t * 0.7 + i / 5) % 1; ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.9; ctx.fillStyle = '#fff6c8'; star((i % 2 ? 1 : -1) * (30 + (i * 7) % 12), -50 + ph * 60, 2.6); ctx.fill(); }
+      ctx.globalAlpha = 1;
+    },
+    // Flygande innebandyklubba: man sitter grensle på skaftet, bladet bak, glitter och bollar i släptåg
+    stick: function (c) {
+      var fy = -22 + Math.sin(t * 3) * 5;
+      // glitter och bollar i släptåg bakom bladet
+      for (var i = 0; i < 7; i++) {
+        var ph = (t * 1.4 + i / 7) % 1;
+        ctx.globalAlpha = 1 - ph;
+        if (i % 3 === 0) { ctx.fillStyle = '#ffffff'; circle(26 + Math.sin(i * 2.1 + t) * 6, fy + 20 + ph * 36, 4 * (1 - ph * 0.5)); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.8; ctx.stroke(); }
+        else { ctx.fillStyle = i % 2 ? '#ffd24a' : '#7fd0ff'; star(22 + Math.sin(i * 1.7 + t * 2) * 10, fy + 16 + ph * 40, 3 * (1 - ph) + 0.8); ctx.fill(); }
+      }
+      ctx.globalAlpha = 1;
+      ctx.save(); ctx.translate(0, fy); ctx.rotate(Math.sin(t * 1.7) * 0.05);
+      // skaftet går snett framåt till vänster, så att det syns bredvid kroppen
+      ctx.save(); ctx.rotate(-0.42);
+      ctx.beginPath(); ctx.moveTo(-3.6, 26); ctx.lineTo(3.6, 26); ctx.lineTo(2, -104); ctx.lineTo(-2, -104); ctx.closePath(); shape('#f4f6f9');
+      rect(-2.6, -106, 5.2, 20, 1.5, '#1d1d22');
+      ctx.strokeStyle = '#d32f2f'; ctx.lineWidth = 1.4; ctx.beginPath(); for (var y = -80; y < 16; y += 9) { ctx.moveTo(-2.8, y); ctx.lineTo(2.8, y - 4); } ctx.stroke();
+      // bladet längst bak
+      ctx.beginPath(); ctx.moveTo(-3, 24); ctx.quadraticCurveTo(-14, 27, -19, 37); ctx.lineTo(-12, 40); ctx.quadraticCurveTo(-8, 32, 4, 30); ctx.closePath(); shape('#ff3b30');
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'; [[-8, 30], [-12, 33], [-15, 36]].forEach(function (h) { ell(h[0], h[1], 1.6, 1.1); ctx.fill(); });
+      ctx.restore();
+      [-1, 1].forEach(function (sd) { ctx.beginPath(); ctx.moveTo(sd * 2, -14); ctx.lineTo(sd * 11, -14); ctx.lineTo(sd * 12, 2); ctx.lineTo(sd * 5, 2); ctx.closePath(); shape('#1d1d22'); rect(sd * 8.5 - 4, 0, 8, 6, 2.5, '#f4f6f9'); });
+      drawBack(c, -14, 'fwd');
+      ctx.restore();
     }
   };
 
@@ -4150,7 +4296,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
   nameInput.addEventListener('input', function () { accMsg(''); syncName(); });
   pinInput.addEventListener('input', function () { accMsg(''); syncName(); });
   $('#pinChange').addEventListener('click', function () {
-    lsSet('burkjakten.acct', 'null'); acc = { name: '', key: '', hash: '', pant: 0, online: false };
+    lsSet('burkjakten.acct', 'null'); acc = { name: '', key: '', hash: '', pant: 0, online: false, owned: [] }; checkSelection();
     nameInput.value = ''; pinInput.value = ''; accMsg(''); syncName(); nameInput.focus();
   });
   [nameInput, pinInput].forEach(function (el) { el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); playBtn.click(); } }); });
@@ -4195,8 +4341,69 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
       return '<button type="button" class="pc" data-i="' + i + '" aria-pressed="' + (i === selVeh) + '"><canvas></canvas><span></span></button>';
     }).join('');
     $$('#vehPick .pc span').forEach(function (sp, i) { sp.textContent = VEHS[i].name; });
-    drawVehIcons(); updateWho();
+    drawVehIcons(); updateWho(); renderShop();
   }
+  // lås, pris och "har råd" på varje kort
+  function renderShop() {
+    [['c', '#charPick'], ['v', '#vehPick']].forEach(function (g) {
+      $$(g[1] + ' .pc').forEach(function (b, i) {
+        var own = owns(g[0], i), price = itemPrice(g[0], i);
+        b.classList.toggle('locked', !own);
+        b.classList.toggle('afford', !own && acc.key && acc.pant >= price);
+        var lk = b.querySelector('.lock'), pr = b.querySelector('.price');
+        if (!own) {
+          if (!lk) { lk = document.createElement('i'); lk.className = 'lock'; lk.textContent = '🔒'; b.appendChild(lk); }
+          if (!pr) { pr = document.createElement('span'); pr.className = 'price'; b.appendChild(pr); }
+          pr.textContent = fmt(price) + ' pant';
+          b.setAttribute('aria-label', (g[0] === 'c' ? CHARS[i].name : VEHS[i].name) + ', låst, kostar ' + price + ' pant');
+        } else {
+          if (lk) lk.remove(); if (pr) pr.remove(); b.removeAttribute('aria-label');
+        }
+      });
+    });
+  }
+  var buying = null;
+  function openBuy(kind, i) {
+    buying = { kind: kind, i: i };
+    var price = itemPrice(kind, i), name = kind === 'c' ? CHARS[i].name : VEHS[i].name;
+    $('#buyTitle').textContent = name;
+    $('#buyPrice').textContent = fmt(price) + ' pant';
+    var img = $('#buyImg'), bc = $('#buyCv');
+    if (kind === 'c') { img.hidden = false; bc.hidden = true; img.src = CHARS[i].src; }
+    else { img.hidden = true; bc.hidden = false; }
+    var yes = $('#buyYes'), txt = $('#buyText');
+    txt.className = '';
+    if (!acc.key) { txt.textContent = 'Skriv ditt namn och din kod och spela en omgång först, så skapas ditt konto och panten börjar samlas.'; yes.hidden = true; }
+    else if (acc.pant < price) { txt.textContent = 'Du har ' + fmt(acc.pant) + ' pant. Det fattas ' + fmt(price - acc.pant) + ' pant. Kör några omgångar till!'; yes.hidden = true; }
+    else { txt.textContent = 'Du har ' + fmt(acc.pant) + ' pant. Efter köpet har du ' + fmt(acc.pant - price) + ' kvar.'; yes.hidden = false; yes.disabled = false; yes.textContent = 'Köp för ' + fmt(price); }
+    $('#buyDlg').hidden = false;
+    if (kind === 'v') drawRiderOn(bc, selChar, i, 1.05, 0.95);
+    beep(520, 0.06, 'triangle', 0.04);
+  }
+  function closeBuy() { $('#buyDlg').hidden = true; buying = null; }
+  $('#buyNo').addEventListener('click', closeBuy);
+  $('#buyDlg').addEventListener('click', function (e) { if (e.target === $('#buyDlg')) closeBuy(); });
+  $('#buyYes').addEventListener('click', function () {
+    if (!buying) return;
+    var b = buying, yes = $('#buyYes'), txt = $('#buyText');
+    yes.disabled = true; yes.textContent = 'Köper …';
+    buyItem(b.kind, b.i).then(function (st) {
+      if (st === 'ok') {
+        closeBuy();
+        if (b.kind === 'c') { selChar = b.i; lsSet('burkjakten.char', String(selChar)); drawVehIcons(); }
+        else { selVeh = b.i; lsSet('burkjakten.veh', String(selVeh)); }
+        renderShop(); updateWho(); pvPop = 1;
+        SFX.cheer(1); beep(523, 0.12, 'square', 0.05); beep(784, 0.2, 'square', 0.05, 0, 0.1);
+        accMsg('Köpt! ' + (b.kind === 'c' ? CHARS[b.i].name : VEHS[b.i].name) + ' är din.', 'good');
+        return;
+      }
+      yes.disabled = false; yes.textContent = 'Köp för ' + fmt(itemPrice(b.kind, b.i));
+      txt.className = 'bad';
+      txt.textContent = st === 'poor' ? 'Panten räckte inte. Den kanske inte hunnit sparas än, prova igen om en stund.'
+        : st === 'wrong' ? 'Kontot kunde inte bekräftas. Byt konto och logga in igen.'
+        : 'Nådde inte servern. Prova igen om en stund.';
+    });
+  });
   function drawVehIcons() { $$('#vehPick canvas').forEach(function (c, i) { drawRiderOn(c, selChar, i, 0.62, 0.95); }); }
   function updateWho() {
     var pf = $('#pvFace'); if (pf.getAttribute('src') !== CHARS[selChar].src) { pf.src = CHARS[selChar].src; pf.style.animation = 'none'; void pf.offsetWidth; pf.style.animation = ''; }
@@ -4206,10 +4413,12 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
   }
   charPick.addEventListener('click', function (e) {
     var b = e.target.closest('.pc'); if (!b) return;
+    if (!owns('c', +b.dataset.i)) { openBuy('c', +b.dataset.i); return; }
     selChar = +b.dataset.i; lsSet('burkjakten.char', String(selChar)); updateWho(); drawVehIcons(); pvPop = 1; beep(660, 0.06, 'triangle', 0.05);
   });
   vehPick.addEventListener('click', function (e) {
     var b = e.target.closest('.pc'); if (!b) return;
+    if (!owns('v', +b.dataset.i)) { openBuy('v', +b.dataset.i); return; }
     selVeh = +b.dataset.i; lsSet('burkjakten.veh', String(selVeh)); updateWho(); pvPop = 1; beep(520, 0.06, 'triangle', 0.05); beep(780, 0.08, 'triangle', 0.04, 0, 0.05);
   });
   // förhandsvisning: valt fordon gungar i en strålkastare
@@ -4239,6 +4448,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
   $('#homePlay').addEventListener('click', function () { openPanel(startPanel); audio(); });
   $('#homeRules').addEventListener('click', function () { openPanel($('#rules')); });
   $('#homeBoard').addEventListener('click', function () { openPanel($('#board')); sbLoad(); });
+  $('#homeShop').addEventListener('click', function () { openPanel(startPanel); audio(); });
   $('#homeSettings').addEventListener('click', function () { syncSettings(); openPanel($('#settings')); });
   // Inställningar: samma ljud- och musikval som knapparna uppe till höger, plus styrkänslighet
   var SENS = parseFloat(lsGet('burkjakten.sens', '1.25')) || 1.25;
@@ -4267,7 +4477,7 @@ body[data-panel="home"] #mute, body[data-panel="home"] #music, body[data-panel="
 
   /* ---------- Start ---------- */
   nameInput.value = cleanName(lsGet('burkjakten.name', ''));
-  (function () { var sv = readSaved(); if (sv) { acc.name = sv.name; acc.key = sv.key; acc.hash = sv.hash; acc.pant = Number(sv.pant) || 0; } })();
+  (function () { var sv = readSaved(); if (sv) { acc.name = sv.name; acc.key = sv.key; acc.hash = sv.hash; acc.pant = Number(sv.pant) || 0; acc.owned = Array.isArray(sv.owned) ? sv.owned : []; } checkSelection(); })();
   syncName();
   setMuteUi();
   resize();
